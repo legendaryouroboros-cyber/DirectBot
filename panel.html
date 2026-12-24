@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Direct · Аккаунты</title>
+<style>
+*{box-sizing:border-box}body{margin:0 auto;padding:34px 20px;max-width:1020px;background:#f4f5fa;color:#1a2138;font:15px/1.5 system-ui}header,article{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{margin-bottom:22px}h1,h2,p{margin:0}h1{font-size:30px;letter-spacing:-1px}h2{font-size:19px;margin-bottom:15px}small,p{color:#59637a}small{font-size:13px}main{display:grid;grid-template-columns:1.25fr 1fr;gap:18px}section,details{background:white;padding:23px;border-radius:18px;border:1px solid #e3e6ee;margin-bottom:18px}input,button{font:inherit;border-radius:10px;padding:10px 13px}button,summary{cursor:pointer;font-weight:600}button{border:0;background:#ece9ff;color:#5034b5}button:hover{filter:brightness(.94)}button.primary{background:#5935cd;color:white}input{width:100%;margin:4px 0 15px;border:1px solid #cdd2df}label{font-size:14px;font-weight:500}article{border-top:1px solid #eee;padding:14px 0}article div{flex:1;min-width:120px;overflow-wrap:anywhere}#notice{position:sticky;top:6px;background:#262346;color:white;border-radius:10px;padding:10px 15px;margin-bottom:15px}#notice:empty{display:none}summary{margin-bottom:10px}#feed p{padding:7px 0;border-bottom:1px solid #eee;font-size:13px}#sample{border-radius:16px 16px 16px 3px;background:#f1f2f6;padding:14px;color:#232438;overflow-wrap:anywhere}#sample b{display:block;text-align:center;border-top:1px solid #dcddea;margin-top:12px;padding-top:10px;color:#5436bb}@media(max-width:750px){main{display:block}}
+</style>
+<header><div><h1>Direct · Instagram</h1><p>Выдача материалов за подписку</p></div><button onclick="edit()">＋ Добавить аккаунт</button></header>
+<div id="notice" role="status"></div>
+<main><div>
+<details id="setup"><summary id="state">Подключение Meta</summary>
+<form id="config"><label>Verify token для вебхука<input readonly id="verify" onclick="this.select()"></label>
+<label>App Secret приложения Meta<input type="password" required name="secret" autocomplete="off"></label>
+<button>Сохранить секрет</button></form></details>
+<section><h2>Аккаунты</h2><div id="list"></div></section>
+<section><h2>Последние события</h2><div id="feed"></div></section>
+</div><div><section><h2 id="title">Новый аккаунт</h2>
+<form id="profile">
+<input type="hidden" name="id">
+<label>Токен Instagram Login<input type="password" name="token" autocomplete="off" required></label>
+<label>Кодовое слово или фраза<input required name="word" value="хочу" maxlength="80"></label>
+<label>ID видео или публикации<input name="media" pattern="[0-9]+" placeholder="Все публикации"></label>
+<label>Ссылка на материал<input type="url" required name="link" placeholder="https://…" maxlength="850"></label>
+<button class="primary" id="save">Подключить аккаунт</button>
+</form></section>
+<section><h2>Первое сообщение</h2><div id="sample"></div></section></div></main>
+<script>
+const $=id=>document.getElementById(id), form=$('profile'), fields=form.elements
+let selected, timer
+function note(msg){$('notice').textContent=msg;clearTimeout(timer);timer=setTimeout(()=>{$('notice').textContent=''},7000)}
+function preview(){
+ $('sample').textContent='Вижу твой комментарий «'+(fields.word.value||'…')+'» 👋 Чтобы получить материал, подпишись на @'+(selected?.name||'ваш_профиль')+' и нажми «Старт» или напиши «Старт» сюда.'
+ $('sample').append(make('b','Старт'))
+}
+function make(tag,t){const e=document.createElement(tag);e.textContent=t;return e}
+function edit(a){
+ selected=a;form.reset()
+ for(const k of ['id','media','word','link'])fields.namedItem(k).value=a?a[k]:k==='word'?'хочу':''
+ fields.token.required=!a;fields.token.placeholder=a?'Оставьте пустым, чтобы сохранить':''
+ $('title').textContent=a?'@'+a.name:'Новый аккаунт'
+ $('save').textContent=a?'Сохранить и включить':'Подключить аккаунт'
+ preview();$('title').scrollIntoView({block:'nearest'})
+}
+async function api(body){
+ const r=await fetch('/api',{headers:{'X-Key':'__KEY__'},method:body?'POST':'GET',body:body?JSON.stringify(body):undefined})
+ if(!r.ok)throw Error(await r.text()||'Обновите страницу')
+ return body?r.text():r.json()
+}
+async function load(first=false){
+ try{
+ const d=await api()
+ $('verify').value=d.verify
+ $('state').textContent=d.ready?'Meta · секрет сохранён':'Настроить приложение Meta'
+ if(first)$('setup').open=!d.ready
+ $('list').textContent=d.accounts.length?'':'Подключите первый профиль с помощью токена Instagram.'
+ for(const a of d.accounts){
+ const row=make('article',''),box=make('div',''),open=make('button','Изменить'),pause=make('button',a.active?'Пауза':'Включить')
+ box.append(make('strong','@'+a.name),make('p','«'+a.word+'» · '+(a.media||'Все публикации')),make('small',a.active?'Включён':'На паузе'))
+ open.onclick=()=>edit(a);pause.onclick=()=>post({action:'toggle',id:a.id})
+ row.append(box,open,pause);$('list').append(row)
+ }
+ $('feed').textContent=d.logs.length?'':'Здесь появятся результаты обработки комментариев и сообщений.'
+ for(const l of d.logs)$('feed').append(make('p',new Date(l.created*1000).toLocaleString('ru')+' · @'+l.name+' · '+(l.status==='wait'?'В очереди':l.status)))
+ }catch(e){note(e.message)}
+}
+async function post(d){
+ try{note(await api(d));if(d.action==='save')edit();if(d.action==='secret'){$('config').reset();$('setup').open=false}await load()}catch(e){note(e.message)}
+}
+for(const [f,action] of [[form,'save'],[$('config'),'secret']])f.onsubmit=async e=>{
+ e.preventDefault();e.submitter.disabled=true;await post({action,...Object.fromEntries(new FormData(f))});e.submitter.disabled=false
+}
+form.oninput=preview;preview();load(true);setInterval(load,10000)
+</script></html>

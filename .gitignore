@@ -1,0 +1,7 @@
+*
+!.gitignore
+!bot.py
+!panel.html
+!Start.cmd
+!test_bot.py
+!README.md
