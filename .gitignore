@@ -5,3 +5,6 @@
 !Start.cmd
 !test_bot.py
 !README.md
+!Dockerfile
+!.dockerignore
+!docker-compose.yml

@@ -1,0 +1,21 @@
+services:
+  directbot:
+    build: .
+    restart: unless-stopped
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD in Dokploy Environment}
+      GRAPH_VERSION: ${GRAPH_VERSION:-v25.0}
+    expose:
+      - "8789"
+    ports:
+      - "127.0.0.1:8791:8791"
+    volumes:
+      - directbot_data:/data
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  directbot_data:

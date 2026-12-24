@@ -1,4 +1,4 @@
-import hashlib, hmac, json, os, re, secrets, sqlite3, threading, time
+import base64, hashlib, hmac, json, os, re, secrets, sqlite3, threading, time
 from contextlib import closing
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -7,7 +7,9 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 ROOT = Path(__file__).resolve().parent
-DB = ROOT / 'private.sqlite'
+DB = Path(os.getenv('DIRECTBOT_DATA') or ROOT) / 'private.sqlite'
+ADMIN_HOST = os.getenv('ADMIN_HOST','127.0.0.1')
+PASSWORD = os.getenv('ADMIN_PASSWORD','')
 KEY = secrets.token_hex(24)
 PORT = int(os.getenv('ADMIN_PORT','8790'))
 VERSION = os.getenv('GRAPH_VERSION','v25.0')
@@ -186,6 +188,14 @@ class Handler(BaseHTTPRequestHandler):
                 secret,verify=c.execute('SELECT * FROM config').fetchone()
                 url=urlsplit(self.path)
                 if self.admin:
+                    if PASSWORD:
+                        expected='Basic '+base64.b64encode(('admin:'+PASSWORD).encode()).decode()
+                        if not hmac.compare_digest(self.headers.get('Authorization','').encode(),expected.encode()):
+                            self.send_response(401)
+                            self.send_header('WWW-Authenticate','Basic realm="DirectBot", charset="UTF-8"')
+                            self.send_header('Cache-Control','no-store')
+                            self.end_headers()
+                            return
                     if self.headers.get('Host')!=f'127.0.0.1:{PORT}':
                         return self.reply(403)
                     if url.path=='/':
@@ -197,6 +207,8 @@ class Handler(BaseHTTPRequestHandler):
                         rows=[dict(r) for r in c.execute('SELECT id,name,word,media,link,active FROM accounts')]
                         logs=[dict(r) for r in c.execute("SELECT name,created,status FROM jobs JOIN accounts ON accounts.id=jobs.account ORDER BY jobs.id DESC LIMIT 20")]
                         return self.reply(200,json.dumps(dict(accounts=rows,logs=logs,verify=verify,ready=bool(secret))))
+                elif url.path=='/healthz' and self.command=='GET':
+                    return self.reply(200,'OK')
                 elif url.path!='/webhook':
                     return self.reply(404)
                 elif self.command=='GET':
@@ -234,8 +246,11 @@ class Panel(Handler):
     admin=True
 
 if __name__=='__main__':
+    if ADMIN_HOST!='127.0.0.1' and len(PASSWORD.strip())<16:
+        raise SystemExit('Set ADMIN_PASSWORD with at least 16 characters.')
+    os.umask(0o077)
     init()
-    panel=ThreadingHTTPServer(('127.0.0.1',PORT),Panel)
+    panel=ThreadingHTTPServer((ADMIN_HOST,PORT),Panel)
     public=ThreadingHTTPServer((os.getenv('WEBHOOK_HOST','127.0.0.1'),int(os.getenv('WEBHOOK_PORT','8789'))),Handler)
     for run in (worker,panel.serve_forever):
         threading.Thread(target=run,daemon=True).start()
