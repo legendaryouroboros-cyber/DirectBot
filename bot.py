@@ -32,7 +32,9 @@ class MetaError(Exception):
     pass
 
 def graph(token,path,body=None):
-    req=Request(f'https://graph.instagram.com/{VERSION}/{path}',
+    # IG... = Instagram Login; остальные токены = Unified login
+    host='graph.instagram.com' if token.startswith('IG') else 'graph.facebook.com'
+    req=Request(f'https://{host}/{VERSION}/{path}',
         data=None if body is None else json.dumps(body).encode(),
         headers={'Authorization':'Bearer '+token,'Content-Type':'application/json'})
     try:
@@ -54,8 +56,17 @@ def account(c,d):
     token=d['token'].strip()
     old=c.execute('SELECT id,name,token FROM accounts WHERE id=?',(d.get('id'),)).fetchone()
     if token:
-        me=graph(token,'me?fields=user_id,username')
-        aid,name=str(me['user_id']),me['username']
+        if token.startswith('IG'):
+            me=graph(token,'me?fields=user_id,username')
+            aid,name=str(me['user_id']),me['username']
+        else:
+            found=graph(token,'me/assigned_instagram_accounts?fields=id,username').get('data',[])
+            if not found:
+                raise ValueError('Токен не даёт доступа ни к одному Instagram. Проверьте конфигурацию в Meta.')
+            known={r[0] for r in c.execute('SELECT id FROM accounts')}
+            fits=[a for a in found if (str(a['id'])==old[0] if old else str(a['id']) not in known)]
+            me=(fits or found)[0]
+            aid,name=str(me['id']),me['username']
         if not aid.isdecimal() or (old and aid!=old[0]):
             raise ValueError('Токен другого профиля. Добавьте его отдельно.')
         if not old and c.execute('SELECT 1 FROM accounts WHERE id=?',(aid,)).fetchone():
